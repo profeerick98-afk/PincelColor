@@ -91,7 +91,7 @@
     #topHeader {
       overflow: hidden;
       transition: max-height 0.26s ease, padding 0.26s ease, opacity 0.2s ease, border-color 0.2s ease;
-      max-height: 220px;
+      max-height: 380px;
       padding-top: max(0.625rem, env(safe-area-inset-top));
     }
     #topHeader.header-collapsed {
@@ -940,10 +940,18 @@
       const toSrgb = (v) => Math.round(255 * Math.min(1, Math.max(0, v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)));
       const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
       const panel = document.createElement('div');
-      panel.className = 'shrink-0 bg-[#151820] border-t border-[#252a35] px-3 py-2 text-xs space-y-1';
-      panel.innerHTML = '<div class="flex gap-2"><button data-a="mode"></button><button data-a="size"></button><button data-a="wb"></button><button data-a="target"></button></div><div id="pInfo">Toca la foto para medir.</div><div id="pDiff" class="text-amber-300"></div>';
-      document.getElementById('bottomFooter').before(panel);
-      panel.querySelectorAll('button').forEach((b) => b.className = 'flex-1 rounded-lg bg-[#252a35] py-2');
+      panel.className = 'mt-2 pt-2 border-t border-[#252a35] text-[11px] leading-4 space-y-1';
+      panel.innerHTML = '<div class="flex gap-2"><button data-a="mode"></button><button data-a="size"></button><button data-a="wb"></button><button data-a="target"></button></div><div id="pInfo" class="min-h-[2rem]">Toca la foto para medir.</div><div id="pDiff" class="text-amber-300 min-h-[1rem]"></div>';
+      document.getElementById('topHeader').appendChild(panel);
+      // Copiar, HEX y RGB pasan al menú superior; abajo queda solo la muestra
+      const codeRow = document.createElement('div');
+      codeRow.className = 'flex items-center justify-between gap-2';
+      const oldColumn = copyHexBtn.parentElement;
+      codeRow.append(hexCodeEl, rgbCodeEl, copyHexBtn);
+      copyHexBtn.classList.remove('w-full');
+      panel.appendChild(codeRow);
+      oldColumn.remove();
+      panel.querySelectorAll('button').forEach((b) => b.className = 'flex-1 rounded-lg bg-[#252a35] px-1 py-1.5 leading-tight');
       const btn = (a) => panel.querySelector(`[data-a="${a}"]`);
       const loupe = document.createElement('canvas');
       loupe.width = loupe.height = 126;
