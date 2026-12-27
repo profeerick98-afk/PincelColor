@@ -397,8 +397,8 @@
 
       function captureBaseCanvasPngBlob() {
         return new Promise((resolve) => {
-          if (typeof baseCanvas.toBlob === 'function') {
-            baseCanvas.toBlob((blob) => resolve(blob), 'image/png');
+          if (typeof sampleCanvas.toBlob === 'function') {
+            sampleCanvas.toBlob((blob) => resolve(blob), 'image/png');
           } else {
             resolve(null);
           }
@@ -760,6 +760,14 @@
           targetH = Math.round(height * ratio);
         }
 
+        const k = Math.min(1, 4096 / Math.max(width, height));
+        sampleCanvas.width = Math.round(width * k);
+        sampleCanvas.height = Math.round(height * k);
+        sampleCtx.drawImage(source, 0, 0, sampleCanvas.width, sampleCanvas.height);
+        P.wb = [1, 1, 1];
+        P.calibrating = false;
+        labels();
+
         state.imgWidth = targetW;
         state.imgHeight = targetH;
         baseCanvas.width = targetW;
@@ -923,13 +931,140 @@
         };
       }
 
-      // Capturar el color exacto del píxel bajo el puntero
-      function samplePixel(px, py) {
-        const ix = clamp(Math.floor(px), 0, mainCanvas.width - 1);
-        const iy = clamp(Math.floor(py), 0, mainCanvas.height - 1);
-        const data = mainCtx.getImageData(ix, iy, 1, 1).data;
-        return { r: data[0], g: data[1], b: data[2] };
+      // --- Precisión para pintores ---
+      const sampleCanvas = document.createElement('canvas');
+      const sampleCtx = sampleCanvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
+      const P = { size: 5, measure: false, calibrating: false, wb: [1, 1, 1], target: null, lab: null, raw: null };
+      try { P.target = JSON.parse(localStorage.getItem('pincel_target')); } catch (_) {}
+      const toLin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+      const toSrgb = (v) => Math.round(255 * Math.min(1, Math.max(0, v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)));
+      const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      const panel = document.createElement('div');
+      panel.className = 'shrink-0 bg-[#151820] border-t border-[#252a35] px-3 py-2 text-xs space-y-1';
+      panel.innerHTML = '<div class="flex gap-2"><button data-a="mode"></button><button data-a="size"></button><button data-a="wb"></button><button data-a="target"></button></div><div id="pInfo">Toca la foto para medir.</div><div id="pDiff" class="text-amber-300"></div>';
+      document.getElementById('bottomFooter').before(panel);
+      panel.querySelectorAll('button').forEach((b) => b.className = 'flex-1 rounded-lg bg-[#252a35] py-2');
+      const btn = (a) => panel.querySelector(`[data-a="${a}"]`);
+      const loupe = document.createElement('canvas');
+      loupe.width = loupe.height = 126;
+      loupe.style.cssText = 'position:fixed;display:none;z-index:60;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 12px #000;pointer-events:none';
+      document.body.appendChild(loupe);
+
+      function labels() {
+        btn('mode').textContent = P.measure ? 'Modo: medir' : 'Modo: pintar';
+        btn('size').textContent = `Área: ${P.size}px`;
+        btn('wb').textContent = P.calibrating ? 'Toca algo blanco' : (P.wb.some((g) => g !== 1) ? 'Quitar calibración' : 'Calibrar blanco');
+        btn('target').textContent = P.target ? 'Quitar objetivo' : 'Fijar objetivo';
       }
+      function showInfo() {
+        const L = P.lab;
+        if (!L) return;
+        const C = Math.hypot(L[1], L[2]);
+        const h = (Math.atan2(L[2], L[1]) * 180 / Math.PI + 360) % 360;
+        const temp = C < 5 ? 'neutro' : (h < 110 || h >= 330 ? 'cálido' : (h < 160 || h >= 300 ? 'intermedio' : 'frío'));
+        panel.querySelector('#pInfo').textContent = `Valor ${(L[0] / 10).toFixed(1)}/10 · ${temp} · L* ${L[0].toFixed(1)} a* ${L[1].toFixed(1)} b* ${L[2].toFixed(1)} · C* ${C.toFixed(1)} h ${C < 2 ? '—' : h.toFixed(0) + '°'}`;
+        let text = '';
+        if (P.target) {
+          const T = P.target;
+          const dE = deltaE2000(T, L);
+          const dL = T[0] - L[0], Ct = Math.hypot(T[1], T[2]), dC = Ct - C;
+          const dh = ((Math.atan2(T[2], T[1]) * 180 / Math.PI - h + 540) % 360) - 180;
+          const tips = [];
+          if (Math.abs(dL) > 1.5) tips.push(dL > 0 ? 'aclarar' : 'oscurecer');
+          if (Math.abs(dC) > 2) tips.push(dC > 0 ? 'más saturado' : 'apagar');
+          if (C > 5 && Ct > 5 && Math.abs(dh) > 4) {
+            const names = ['rojo', 'amarillo', 'verde', 'azul'], angles = [25, 95, 165, 265];
+            const goal = (h + dh + 360) % 360;
+            const d = angles.map((a) => Math.abs(((a - goal + 540) % 360) - 180));
+            let order = [0, 1, 2, 3].sort((i, j) => d[i] - d[j]);
+            const pick = order.find((i) => (((angles[i] - h + 540) % 360) - 180) * dh > 0);
+            if (pick !== undefined) tips.push(`virar hacia ${names[pick]}`);
+          }
+          text = `ΔE ${dE.toFixed(1)} vs objetivo: ` + (dE < 2 ? 'coincidencia muy cercana' : tips.join(', ') || 'ajuste leve');
+        }
+        panel.querySelector('#pDiff').textContent = text;
+      }
+      function applyMeasure(raw) {
+        P.raw = raw;
+        const lin = raw.map((v, i) => toLin(v) * P.wb[i]);
+        const c = lin.map(toSrgb);
+        const l = c.map(toLin);
+        const fx = (t) => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+        const X = fx((0.4124 * l[0] + 0.3576 * l[1] + 0.1805 * l[2]) / 0.95047);
+        const Y = fx(lum(l));
+        const Z = fx((0.0193 * l[0] + 0.1192 * l[1] + 0.9505 * l[2]) / 1.08883);
+        P.lab = [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
+        updateColorUI(c[0], c[1], c[2]);
+        showInfo();
+      }
+      function deltaE2000(a, b) {
+        const R = Math.PI / 180, p7 = (c) => Math.sqrt(c ** 7 / (c ** 7 + 25 ** 7));
+        const G = 0.5 * (1 - p7((Math.hypot(a[1], a[2]) + Math.hypot(b[1], b[2])) / 2));
+        const f = (x) => { const ap = x[1] * (1 + G); return [Math.hypot(ap, x[2]), (Math.atan2(x[2], ap) / R + 360) % 360]; };
+        const [C1, h1] = f(a), [C2, h2] = f(b);
+        let dh = C1 * C2 ? h2 - h1 : 0;
+        if (dh > 180) dh -= 360; else if (dh < -180) dh += 360;
+        const dH = 2 * Math.sqrt(C1 * C2) * Math.sin(dh * R / 2);
+        let H = h1 + h2;
+        if (C1 * C2) H = Math.abs(h1 - h2) <= 180 ? H / 2 : (H < 360 ? (H + 360) / 2 : (H - 360) / 2);
+        const L = (a[0] + b[0]) / 2, C = (C1 + C2) / 2;
+        const T = 1 - 0.17 * Math.cos((H - 30) * R) + 0.24 * Math.cos(2 * H * R) + 0.32 * Math.cos((3 * H + 6) * R) - 0.2 * Math.cos((4 * H - 63) * R);
+        const SL = 1 + 0.015 * (L - 50) ** 2 / Math.sqrt(20 + (L - 50) ** 2), SC = 1 + 0.045 * C, SH = 1 + 0.015 * C * T;
+        const RT = -Math.sin(60 * R * Math.exp(-(((H - 275) / 25) ** 2))) * 2 * p7(C);
+        const x = (b[0] - a[0]) / SL, y = (C2 - C1) / SC, z = dH / SH;
+        return Math.sqrt(x * x + y * y + z * z + RT * y * z);
+      }
+      // Promedio en luz lineal, descartando 10% de brillos y 10% de sombras (ruido/textura)
+      function samplePixel(px, py, e) {
+        const k = sampleCanvas.width / mainCanvas.width, n = P.size, half = n >> 1;
+        const cx = Math.floor(px * k), cy = Math.floor(py * k);
+        const d = sampleCtx.getImageData(clamp(cx - half, 0, sampleCanvas.width - n), clamp(cy - half, 0, sampleCanvas.height - n), n, n).data;
+        const list = [];
+        for (let i = 0; i < d.length; i += 4) list.push([toLin(d[i]), toLin(d[i + 1]), toLin(d[i + 2])]);
+        list.sort((a, b) => lum(a) - lum(b));
+        const cut = Math.floor(list.length * 0.1), use = list.slice(cut, list.length - cut);
+        const [r, g, b] = [0, 1, 2].map((j) => toSrgb(use.reduce((t, c) => t + c[j], 0) / use.length));
+        if (e) {
+          const c = loupe.getContext('2d'), view = Math.max(21, n + 10), z = 126 / view;
+          c.imageSmoothingEnabled = false;
+          c.clearRect(0, 0, 126, 126);
+          c.drawImage(sampleCanvas, cx - view / 2, cy - view / 2, view, view, 0, 0, 126, 126);
+          c.strokeStyle = '#fff';
+          c.strokeRect(63 - n * z / 2, 63 - n * z / 2, n * z, n * z);
+          loupe.style.display = 'block';
+          loupe.style.left = `${clamp(e.clientX - 66, 0, innerWidth - 132)}px`;
+          loupe.style.top = `${e.clientY > 180 ? e.clientY - 170 : e.clientY + 50}px`;
+        }
+        return { r, g, b };
+      }
+      panel.addEventListener('click', (e) => {
+        const a = e.target.dataset.a;
+        if (a === 'mode') P.measure = !P.measure;
+        if (a === 'size') P.size = { 1: 5, 5: 11, 11: 31, 31: 1 }[P.size];
+        if (a === 'wb') {
+          if (P.wb.some((g) => g !== 1)) { P.wb = [1, 1, 1]; if (P.raw) applyMeasure(P.raw); }
+          else P.calibrating = !P.calibrating;
+        }
+        if (a === 'target') {
+          P.target = P.target ? null : P.lab;
+          try { localStorage.setItem('pincel_target', JSON.stringify(P.target)); } catch (_) {}
+          showInfo();
+        }
+        labels();
+      });
+      function calibrate({ r, g, b }) {
+        P.calibrating = false;
+        const lin = [r, g, b].map(toLin), Y = lum(lin), gains = lin.map((v) => Y / v);
+        if (Y < 0.08 || Math.max(r, g, b) >= 254 || gains.some((v) => !(v > 0.5 && v < 2))) {
+          showToast('Referencia no válida: muy oscura, quemada o con color');
+        } else {
+          P.wb = gains;
+          showToast('Blanco calibrado para esta foto');
+          applyMeasure([r, g, b]);
+        }
+        labels();
+      }
+      labels();
 
       // Cada nuevo deslizamiento toma el color del punto donde inicia el contacto
 
@@ -960,8 +1095,10 @@
           state.isPointerDown = true;
 
           const pt = getCanvasPoint(e);
-          const { r, g, b } = samplePixel(pt.x, pt.y);
-          updateColorUI(r, g, b);
+          const { r, g, b } = samplePixel(pt.x, pt.y, e);
+          if (P.calibrating) { state.isPointerDown = false; calibrate({ r, g, b }); return; }
+          applyMeasure([r, g, b]);
+          if (P.measure) return;
 
           const effectiveSize = Math.max(1.5, state.brushSize * pt.displayScale * 0.75);
           // Usar rgb(r, g, b) exacto tomado del píxel sRGB
@@ -974,6 +1111,7 @@
           modeHint.classList.add('hidden');
           renderComposite();
         } else if (activePointers.size >= 2) {
+          loupe.style.display = 'none';
           // Segundo dedo detectado: cancelar cualquier trazo accidental e iniciar zoom con dos dedos
           if (state.activeStroke) {
             state.activeStroke = null;
@@ -1017,7 +1155,12 @@
             state.panY = midY - centerY - pinchStart.anchorY * nextZoom;
           }
           applyTransform();
+        } else if (!state.isPinching && state.isPointerDown && P.measure) {
+          const pt = getCanvasPoint(e);
+          const c = samplePixel(pt.x, pt.y, e);
+          applyMeasure([c.r, c.g, c.b]);
         } else if (!state.isPinching && state.isPointerDown && state.activeStroke) {
+          loupe.style.display = 'none';
           const pt = getCanvasPoint(e);
           const pts = state.activeStroke.points;
           const last = pts[pts.length - 1];
@@ -1030,6 +1173,7 @@
       });
 
       function finishPointerInteraction(e) {
+        loupe.style.display = 'none';
         activePointers.delete(e.pointerId);
 
         if (state.isPinching) {
@@ -1056,6 +1200,7 @@
 
       canvasWrapper.addEventListener('pointerup', finishPointerInteraction);
       canvasWrapper.addEventListener('pointercancel', (e) => {
+        loupe.style.display = 'none';
         activePointers.delete(e.pointerId);
         if (activePointers.size === 0) {
           state.isPinching = false;
