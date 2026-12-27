@@ -1,1 +1,1212 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0e1014">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Capturador y Pincel de Color</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background-color: #0e1014;
+      color: #f3f4f6;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    #canvasWrapper {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #canvasViewport {
+      transform-origin: center center;
+      will-change: transform;
+      touch-action: none;
+    }
+    #mainCanvas {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      display: block;
+      border-radius: 10px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    .canvas-checker {
+      background-image:
+        linear-gradient(45deg, #1a1d24 25%, transparent 25%),
+        linear-gradient(-45deg, #1a1d24 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #1a1d24 75%),
+        linear-gradient(-45deg, transparent 75%, #1a1d24 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+    /* Custom range slider */
+    input[type="range"].brush-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 5px;
+      border-radius: 999px;
+      background: #2f3542;
+      outline: none;
+    }
+    input[type="range"].brush-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #f3f4f6;
+      border: 2px solid #0e1014;
+      cursor: pointer;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+    }
+    input[type="range"].brush-slider::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #f3f4f6;
+      border: 2px solid #0e1014;
+      cursor: pointer;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+    }
+    #toast {
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+    #topHeader {
+      overflow: hidden;
+      transition: max-height 0.26s ease, padding 0.26s ease, opacity 0.2s ease, border-color 0.2s ease;
+      max-height: 220px;
+      padding-top: max(0.625rem, env(safe-area-inset-top));
+    }
+    #topHeader.header-collapsed {
+      max-height: 0 !important;
+      padding-top: 0 !important;
+      padding-bottom: 0 !important;
+      opacity: 0;
+      border-bottom-color: transparent !important;
+      pointer-events: none;
+    }
+    #bottomFooter {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
+    .drop-active {
+      outline: 2px dashed #60a5fa !important;
+      outline-offset: -8px;
+      background-color: rgba(59, 130, 246, 0.08) !important;
+    }
+  </style>
+</head>
+<body class="h-[100dvh] flex flex-col overflow-hidden bg-[#0e1014] text-gray-100">
 
+  <!-- Barra superior compacta y desplegable -->
+  <header id="topHeader" class="shrink-0 bg-[#151820] border-b border-[#252a35] px-3 py-2.5 sm:px-4">
+    <div class="max-w-6xl mx-auto flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+      <!-- Subir foto -->
+      <div class="flex items-center gap-2">
+        <label for="fileInput" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-xs sm:text-sm font-medium cursor-pointer transition shadow-sm whitespace-nowrap">
+          <i data-lucide="upload" class="w-4 h-4"></i>
+          <span>Subir foto</span>
+        </label>
+        <input id="fileInput" type="file" accept="image/*" class="hidden">
+
+        <button id="downloadBtn" type="button" disabled title="Guardar imagen" class="inline-flex items-center justify-center p-2 rounded-xl bg-[#1f2430] hover:bg-[#2a3140] disabled:opacity-35 disabled:pointer-events-none text-gray-200 transition border border-[#2d3341]">
+          <i data-lucide="download" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Indicador compacto de pincel directo -->
+      <div class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0e1014] border border-[#252a35] text-xs text-gray-300">
+        <i data-lucide="hand" class="w-3.5 h-3.5 text-blue-400"></i>
+        <span>Toca y desliza para embarrar el color inicial</span>
+      </div>
+
+      <!-- Acciones: Tamaño de pincel + Deshacer + Limpiar -->
+      <div class="flex items-center gap-2 ml-auto sm:ml-0">
+        <div id="brushSizeGroup" class="hidden sm:flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#1b1f29] border border-[#252a35]">
+          <span id="brushPreviewDot" class="rounded-full shrink-0 border border-white/30" style="width:12px;height:12px;background:#3B82F6;"></span>
+          <input id="brushSizeSlider" type="range" min="4" max="80" value="22" class="brush-slider w-20" aria-label="Grosor del pincel">
+          <span id="brushSizeValue" class="text-[11px] font-mono-code text-gray-300 w-6 text-right">22</span>
+        </div>
+
+        <button id="undoBtn" type="button" disabled class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#1f2430] hover:bg-[#2a3140] active:bg-[#323a4c] disabled:opacity-35 disabled:pointer-events-none text-gray-100 text-xs sm:text-sm font-medium transition border border-[#2d3341] whitespace-nowrap">
+          <i data-lucide="undo-2" class="w-4 h-4"></i>
+          <span class="hidden xs:inline sm:inline">Deshacer</span>
+          <span id="strokeCountBadge" class="hidden px-1.5 py-0.2 rounded-full bg-white/10 text-[10px] font-mono-code">0</span>
+        </button>
+
+        <button id="clearBtn" type="button" disabled title="Borrar todas las pinceladas" class="inline-flex items-center justify-center p-2 rounded-xl bg-[#1f2430] hover:bg-red-500/20 hover:text-red-300 disabled:opacity-35 disabled:pointer-events-none text-gray-300 transition border border-[#2d3341]">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Control de grosor visible en móvil cuando hay imagen -->
+    <div id="mobileBrushBar" class="hidden sm:hidden mt-2 pt-2 border-t border-[#252a35] flex items-center gap-3">
+      <span class="text-xs text-gray-400 shrink-0">Pincel</span>
+      <span id="mobileBrushDot" class="rounded-full shrink-0 border border-white/30" style="width:12px;height:12px;background:#3B82F6;"></span>
+      <input id="mobileBrushSlider" type="range" min="4" max="80" value="22" class="brush-slider flex-1" aria-label="Grosor del pincel móvil">
+      <span id="mobileBrushValue" class="text-xs font-mono-code text-gray-300 whitespace-nowrap shrink-0 min-w-[38px] text-right">22 px</span>
+    </div>
+  </header>
+
+  <!-- Botón de flechita para ocultar/mostrar el menú superior -->
+  <div class="relative shrink-0 h-0 z-30 flex justify-center">
+    <button id="toggleHeaderBtn" type="button" aria-expanded="true" aria-label="Ocultar menú superior" title="Ocultar menú superior" class="mt-0 inline-flex items-center justify-center w-12 h-6 rounded-b-xl bg-[#1a1e28] hover:bg-[#252b38] active:bg-[#2f3646] border border-t-0 border-[#2d3341] text-gray-300 hover:text-white shadow-md transition">
+      <i id="toggleHeaderIcon" data-lucide="chevron-up" class="w-4 h-4 transition-transform duration-200"></i>
+    </button>
+  </div>
+
+  <!-- Área central del lienzo -->
+  <main id="canvasStage" class="relative flex-1 min-h-0 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+    <!-- Estado vacío inicial -->
+    <div id="emptyState" class="w-full max-w-md rounded-2xl border border-dashed border-[#343b4a] bg-[#14171f]/90 p-6 sm:p-8 text-center flex flex-col items-center gap-4 shadow-xl">
+      <div class="w-14 h-14 rounded-2xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400">
+        <i data-lucide="image-plus" class="w-7 h-7"></i>
+      </div>
+      <div class="space-y-1.5">
+        <h1 class="text-lg font-semibold text-white">Sube tu fotografía</h1>
+        <p class="text-sm text-gray-400 leading-relaxed">
+          Toca cualquier punto y desliza el dedo para embarrar ese mismo color. Cada nuevo trazo toma el color donde inicia.
+        </p>
+      </div>
+      <div class="flex flex-col sm:flex-row items-center gap-2.5 w-full justify-center pt-1">
+        <label for="fileInput" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-sm font-medium cursor-pointer transition shadow">
+          <i data-lucide="upload" class="w-4 h-4"></i>
+          <span>Elegir fotografía</span>
+        </label>
+        <button id="sampleBtn" type="button" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1f2430] hover:bg-[#2a3140] text-gray-200 text-sm font-medium transition border border-[#2f3646]">
+          <i data-lucide="sparkles" class="w-4 h-4 text-amber-300"></i>
+          <span>Probar ejemplo</span>
+        </button>
+      </div>
+      <p class="text-[11px] text-gray-500">También puedes arrastrar y soltar una imagen aquí</p>
+    </div>
+
+    <!-- Contenedor del lienzo cuando hay foto -->
+    <div id="canvasWrapper" class="hidden relative w-full h-full flex items-center justify-center overflow-hidden">
+      <div id="canvasViewport" class="flex items-center justify-center">
+        <canvas id="mainCanvas" class="canvas-checker cursor-crosshair"></canvas>
+      </div>
+
+      <!-- Control compacto de zoom (complementa el pellizco con dos dedos) -->
+      <div id="zoomControls" class="absolute bottom-2 right-2 z-20 flex items-center gap-0.5 px-1.5 py-1 rounded-xl bg-[#151820]/90 backdrop-blur-sm border border-[#2d3341] shadow-lg text-xs">
+        <button id="zoomOutBtn" type="button" title="Alejar" aria-label="Alejar" class="p-1.5 rounded-lg text-gray-300 hover:text-white hover:bg-[#252b38] transition">
+          <i data-lucide="minus" class="w-3.5 h-3.5"></i>
+        </button>
+        <button id="zoomResetBtn" type="button" title="Restablecer zoom a 100%" class="px-2 py-1 rounded-lg font-mono-code text-[11px] font-medium text-gray-200 hover:text-white hover:bg-[#252b38] transition min-w-[44px] text-center">100%</button>
+        <button id="zoomInBtn" type="button" title="Acercar" aria-label="Acercar" class="p-1.5 rounded-lg text-gray-300 hover:text-white hover:bg-[#252b38] transition">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Toast flotante discreto -->
+    <div id="toast" class="pointer-events-none opacity-0 translate-y-2 fixed top-16 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-full bg-[#1d222d]/95 border border-[#343c4d] text-xs font-medium text-gray-100 shadow-lg flex items-center gap-2">
+      <span id="toastDot" class="hidden w-3 h-3 rounded-full border border-white/40"></span>
+      <span id="toastText"></span>
+    </div>
+
+    <!-- Etiqueta flotante de ayuda breve -->
+    <div id="modeHint" class="hidden pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/65 backdrop-blur-sm border border-white/10 text-[11px] sm:text-xs text-gray-200 whitespace-nowrap">
+      Desliza con 1 dedo para pintar · Pellizca con 2 para hacer zoom
+    </div>
+  </main>
+
+  <!-- Barra inferior: cuadro grande de color exacto a la izquierda + Copiar/HEX/RGB a la derecha -->
+  <footer id="bottomFooter" class="shrink-0 bg-[#151820] border-t border-[#252a35] px-3 py-3 sm:px-4">
+    <div class="max-w-6xl mx-auto flex items-stretch gap-3 sm:gap-4">
+      <!-- Muestra de color como canvas sRGB real: misma canalización exacta de color que la foto -->
+      <div class="relative flex-1 min-w-0 h-[76px] sm:h-[82px] rounded-2xl overflow-hidden border border-white/10">
+        <canvas id="selectedSwatch" width="1" height="1" class="absolute inset-0 block w-full h-full" style="image-rendering: pixelated;" aria-label="Muestra exacta del color seleccionado"></canvas>
+      </div>
+
+      <!-- Columna derecha: botón Copiar arriba, HEX en medio y RGB abajo -->
+      <div class="shrink-0 w-[132px] sm:w-[164px] flex flex-col items-center justify-center gap-1 text-center">
+        <button id="copyHexBtn" type="button" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1f2430] hover:bg-[#2a3140] active:bg-[#323a4c] text-gray-100 text-xs sm:text-sm font-medium transition border border-[#2d3341]">
+          <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+          <span>Copiar</span>
+        </button>
+        <span id="hexCode" class="text-base sm:text-lg font-semibold font-mono-code text-white tracking-wider leading-tight mt-0.5">#3B82F6</span>
+        <span id="rgbCode" class="text-[11px] sm:text-xs font-mono-code text-gray-400 whitespace-nowrap leading-tight">rgb(59, 130, 246)</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      // Estado de la aplicación
+      const state = {
+        hasImage: false,
+        imgWidth: 0,
+        imgHeight: 0,
+        selectedColor: '#3B82F6',
+        selectedRgb: { r: 59, g: 130, b: 246 },
+        brushSize: 22,
+        strokes: [], // [{ color, size, points: [{x, y}] }]
+        activeStroke: null,
+        isPointerDown: false,
+        recentColors: ['#3B82F6'],
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        isPinching: false,
+        headerCollapsed: false
+      };
+
+      const MIN_ZOOM = 1;
+      const MAX_ZOOM = 8;
+      const activePointers = new Map();
+      let pinchStart = null;
+
+      // Lienzo base oculto en espacio de color sRGB exacto (sin alteraciones de perfil)
+      const baseCanvas = document.createElement('canvas');
+      const baseCtx = baseCanvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true })
+        || baseCanvas.getContext('2d', { willReadFrequently: true });
+
+      // Lienzo visible compuesto en sRGB exacto (fotografía + pinceladas)
+      const mainCanvas = document.getElementById('mainCanvas');
+      const mainCtx = mainCanvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true })
+        || mainCanvas.getContext('2d', { willReadFrequently: true });
+
+      // Referencias del DOM
+      const fileInput = document.getElementById('fileInput');
+      const sampleBtn = document.getElementById('sampleBtn');
+      const topHeader = document.getElementById('topHeader');
+      const toggleHeaderBtn = document.getElementById('toggleHeaderBtn');
+      const toggleHeaderIcon = document.getElementById('toggleHeaderIcon');
+      const emptyState = document.getElementById('emptyState');
+      const canvasWrapper = document.getElementById('canvasWrapper');
+      const canvasViewport = document.getElementById('canvasViewport');
+      const canvasStage = document.getElementById('canvasStage');
+      const zoomOutBtn = document.getElementById('zoomOutBtn');
+      const zoomInBtn = document.getElementById('zoomInBtn');
+      const zoomResetBtn = document.getElementById('zoomResetBtn');
+      const modeHint = document.getElementById('modeHint');
+      const undoBtn = document.getElementById('undoBtn');
+      const clearBtn = document.getElementById('clearBtn');
+      const downloadBtn = document.getElementById('downloadBtn');
+      const strokeCountBadge = document.getElementById('strokeCountBadge');
+      const brushSizeSlider = document.getElementById('brushSizeSlider');
+      const brushSizeValue = document.getElementById('brushSizeValue');
+      const brushPreviewDot = document.getElementById('brushPreviewDot');
+      const mobileBrushBar = document.getElementById('mobileBrushBar');
+      const mobileBrushSlider = document.getElementById('mobileBrushSlider');
+      const mobileBrushValue = document.getElementById('mobileBrushValue');
+      const mobileBrushDot = document.getElementById('mobileBrushDot');
+      const selectedSwatch = document.getElementById('selectedSwatch');
+      const swatchCtx = selectedSwatch.getContext('2d', { colorSpace: 'srgb' })
+        || selectedSwatch.getContext('2d');
+      const hexCodeEl = document.getElementById('hexCode');
+      const rgbCodeEl = document.getElementById('rgbCode');
+      const copyHexBtn = document.getElementById('copyHexBtn');
+      const toast = document.getElementById('toast');
+      const toastText = document.getElementById('toastText');
+      const toastDot = document.getElementById('toastDot');
+
+      let toastTimer = null;
+      const DB_NAME = 'PincelColorDB';
+      const DB_VERSION = 1;
+      const STORE_NAME = 'session';
+      let cachedImageBlob = null;
+      let saveMetaTimer = null;
+
+      function openSessionDB() {
+        return new Promise((resolve, reject) => {
+          if (typeof indexedDB === 'undefined') {
+            reject(new Error('IndexedDB unavailable'));
+            return;
+          }
+          try {
+            const req = indexedDB.open(DB_NAME, DB_VERSION);
+            req.onupgradeneeded = (e) => {
+              const db = e.target.result;
+              if (!db.objectStoreNames.contains(STORE_NAME)) {
+                db.createObjectStore(STORE_NAME);
+              }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+
+      async function saveImageBlobToDB(blob) {
+        cachedImageBlob = blob;
+        try {
+          const db = await openSessionDB();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).put(blob, 'baseImageBlob');
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+        } catch (_) {}
+      }
+
+      async function saveSessionMeta() {
+        const meta = {
+          hasImage: state.hasImage,
+          imgWidth: state.imgWidth,
+          imgHeight: state.imgHeight,
+          strokes: state.strokes,
+          selectedColor: state.selectedColor,
+          selectedRgb: state.selectedRgb,
+          brushSize: state.brushSize,
+          headerCollapsed: state.headerCollapsed
+        };
+        try {
+          localStorage.setItem('pincelcolor_meta', JSON.stringify(meta));
+        } catch (_) {}
+        try {
+          const db = await openSessionDB();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).put(meta, 'meta');
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+        } catch (_) {}
+      }
+
+      function scheduleSaveMeta() {
+        clearTimeout(saveMetaTimer);
+        saveMetaTimer = setTimeout(() => {
+          saveSessionMeta();
+        }, 120);
+      }
+
+      function captureBaseCanvasPngBlob() {
+        return new Promise((resolve) => {
+          if (typeof baseCanvas.toBlob === 'function') {
+            baseCanvas.toBlob((blob) => resolve(blob), 'image/png');
+          } else {
+            resolve(null);
+          }
+        });
+      }
+
+      async function persistCurrentImageAndMeta() {
+        if (!state.hasImage) return;
+        const blob = await captureBaseCanvasPngBlob();
+        if (blob) await saveImageBlobToDB(blob);
+        await saveSessionMeta();
+      }
+
+      function applyHeaderCollapsedState(collapsed, recalcCanvas = false) {
+        state.headerCollapsed = Boolean(collapsed);
+        topHeader.classList.toggle('header-collapsed', state.headerCollapsed);
+        toggleHeaderBtn.setAttribute('aria-expanded', String(!state.headerCollapsed));
+        toggleHeaderBtn.setAttribute(
+          'aria-label',
+          state.headerCollapsed ? 'Mostrar menú superior' : 'Ocultar menú superior'
+        );
+        toggleHeaderBtn.title = state.headerCollapsed ? 'Mostrar menú superior' : 'Ocultar menú superior';
+        toggleHeaderIcon.style.transform = state.headerCollapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+        if (recalcCanvas) {
+          setTimeout(() => {
+            if (state.hasImage) fitCanvasDisplay();
+          }, 280);
+        }
+      }
+
+      async function restoreSession() {
+        try {
+          let meta = null;
+          let blob = null;
+
+          try {
+            const db = await openSessionDB();
+            meta = await new Promise((resolve) => {
+              const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get('meta');
+              req.onsuccess = () => resolve(req.result || null);
+              req.onerror = () => resolve(null);
+            });
+            blob = await new Promise((resolve) => {
+              const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get('baseImageBlob');
+              req.onsuccess = () => resolve(req.result || null);
+              req.onerror = () => resolve(null);
+            });
+            db.close();
+          } catch (_) {}
+
+          if (!meta) {
+            try {
+              const raw = localStorage.getItem('pincelcolor_meta');
+              if (raw) meta = JSON.parse(raw);
+            } catch (_) {}
+          }
+
+          if (meta) {
+            if (typeof meta.brushSize === 'number') {
+              updateBrushSizeUI(meta.brushSize);
+            }
+            if (meta.selectedRgb && typeof meta.selectedRgb.r === 'number') {
+              updateColorUI(meta.selectedRgb.r, meta.selectedRgb.g, meta.selectedRgb.b);
+            }
+            if (typeof meta.headerCollapsed === 'boolean') {
+              applyHeaderCollapsedState(meta.headerCollapsed, false);
+            }
+          }
+
+          if (meta && meta.hasImage && blob) {
+            cachedImageBlob = blob;
+            let loaded = false;
+            if (typeof createImageBitmap === 'function') {
+              try {
+                const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'default' });
+                loadImageSource(bitmap, bitmap.width, bitmap.height, {
+                  skipSave: true,
+                  restoreStrokes: Array.isArray(meta.strokes) ? meta.strokes : [],
+                  silent: true
+                });
+                if (typeof bitmap.close === 'function') bitmap.close();
+                loaded = true;
+              } catch (_) {}
+            }
+            if (!loaded) {
+              const url = URL.createObjectURL(blob);
+              await new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                  loadImageSource(img, img.naturalWidth, img.naturalHeight, {
+                    skipSave: true,
+                    restoreStrokes: Array.isArray(meta.strokes) ? meta.strokes : [],
+                    silent: true
+                  });
+                  URL.revokeObjectURL(url);
+                  resolve();
+                };
+                img.onerror = () => {
+                  URL.revokeObjectURL(url);
+                  resolve();
+                };
+                img.src = url;
+              });
+            }
+            if (meta.selectedRgb && typeof meta.selectedRgb.r === 'number') {
+              updateColorUI(meta.selectedRgb.r, meta.selectedRgb.g, meta.selectedRgb.b);
+            }
+            showToast('Sesión anterior restaurada');
+          }
+        } catch (_) {}
+      }
+
+      // Inicializar iconos Lucide
+      if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        window.lucide.createIcons();
+      }
+
+      // Utilidades de color
+      function clamp(val, min, max) {
+        return Math.max(min, Math.min(max, val));
+      }
+
+      function rgbToHex(r, g, b) {
+        const toHex = (n) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0').toUpperCase();
+        return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+      }
+
+      function hexToRgb(hex) {
+        const clean = hex.replace('#', '');
+        const num = parseInt(clean, 16);
+        return {
+          r: (num >> 16) & 255,
+          g: (num >> 8) & 255,
+          b: num & 255
+        };
+      }
+
+      function showToast(message, colorHex = null) {
+        toastText.textContent = message;
+        if (colorHex) {
+          toastDot.style.backgroundColor = colorHex;
+          toastDot.classList.remove('hidden');
+        } else {
+          toastDot.classList.add('hidden');
+        }
+        toast.classList.remove('opacity-0', 'translate-y-2');
+        toast.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.remove('opacity-100', 'translate-y-0');
+          toast.classList.add('opacity-0', 'translate-y-2');
+        }, 1800);
+      }
+
+      function paintExactSwatch(r, g, b) {
+        const imgData = swatchCtx.createImageData(1, 1);
+        imgData.data[0] = clamp(Math.round(r), 0, 255);
+        imgData.data[1] = clamp(Math.round(g), 0, 255);
+        imgData.data[2] = clamp(Math.round(b), 0, 255);
+        imgData.data[3] = 255;
+        swatchCtx.putImageData(imgData, 0, 0);
+      }
+
+      function updateColorUI(r, g, b) {
+        const rr = clamp(Math.round(r), 0, 255);
+        const gg = clamp(Math.round(g), 0, 255);
+        const bb = clamp(Math.round(b), 0, 255);
+        const hex = rgbToHex(rr, gg, bb);
+        const rgbStr = `rgb(${rr}, ${gg}, ${bb})`;
+        state.selectedColor = hex;
+        state.selectedRgb = { r: rr, g: gg, b: bb };
+
+        // Pintar píxel exacto directo en el canvas sRGB (100% fiel a la foto)
+        paintExactSwatch(rr, gg, bb);
+        hexCodeEl.textContent = hex;
+        rgbCodeEl.textContent = rgbStr;
+        brushPreviewDot.style.backgroundColor = rgbStr;
+        mobileBrushDot.style.backgroundColor = rgbStr;
+      }
+
+      function updateBrushSizeUI(size) {
+        state.brushSize = Number(size);
+        brushSizeSlider.value = state.brushSize;
+        mobileBrushSlider.value = state.brushSize;
+        brushSizeValue.textContent = state.brushSize;
+        mobileBrushValue.textContent = `${state.brushSize} px`;
+        const dotSize = clamp(Math.round(state.brushSize * 0.35 + 6), 8, 22);
+        brushPreviewDot.style.width = `${dotSize}px`;
+        brushPreviewDot.style.height = `${dotSize}px`;
+        mobileBrushDot.style.width = `${dotSize}px`;
+        mobileBrushDot.style.height = `${dotSize}px`;
+      }
+
+      function updateButtonsState() {
+        const count = state.strokes.length;
+        undoBtn.disabled = !state.hasImage || count === 0;
+        clearBtn.disabled = !state.hasImage || count === 0;
+        downloadBtn.disabled = !state.hasImage;
+
+        if (count > 0) {
+          strokeCountBadge.textContent = count;
+          strokeCountBadge.classList.remove('hidden');
+        } else {
+          strokeCountBadge.classList.add('hidden');
+        }
+      }
+
+      async function copyTextToClipboard(text) {
+        let copied = false;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          try {
+            await navigator.clipboard.writeText(text);
+            copied = true;
+          } catch (_) {
+            copied = false;
+          }
+        }
+        if (!copied) {
+          const temp = document.createElement('textarea');
+          temp.value = text;
+          temp.style.position = 'fixed';
+          temp.style.opacity = '0';
+          document.body.appendChild(temp);
+          temp.select();
+          try {
+            copied = document.execCommand('copy');
+          } catch (_) {
+            copied = false;
+          }
+          document.body.removeChild(temp);
+        }
+        showToast(copied ? `Código ${text} copiado` : `Código: ${text}`, text);
+      }
+
+      // Renderizado del lienzo compuesto (foto + todas las pinceladas)
+      function drawStroke(ctx, stroke) {
+        if (!stroke || stroke.points.length === 0) return;
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = stroke.color;
+        ctx.fillStyle = stroke.color;
+        ctx.lineWidth = stroke.size;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (stroke.points.length === 1) {
+          const p = stroke.points[0];
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, stroke.size / 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+          for (let i = 1; i < stroke.points.length; i++) {
+            const prev = stroke.points[i - 1];
+            const curr = stroke.points[i];
+            const midX = (prev.x + curr.x) / 2;
+            const midY = (prev.y + curr.y) / 2;
+            ctx.quadraticCurveTo(prev.x, prev.y, midX, midY);
+          }
+          const last = stroke.points[stroke.points.length - 1];
+          ctx.lineTo(last.x, last.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function renderComposite() {
+        if (!state.hasImage) return;
+        mainCtx.save();
+        mainCtx.globalAlpha = 1;
+        mainCtx.globalCompositeOperation = 'source-over';
+        mainCtx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
+        mainCtx.drawImage(baseCanvas, 0, 0);
+        mainCtx.restore();
+        for (const stroke of state.strokes) {
+          drawStroke(mainCtx, stroke);
+        }
+        if (state.activeStroke) {
+          drawStroke(mainCtx, state.activeStroke);
+        }
+      }
+
+      // Ajustar tamaño visual del canvas para que siempre quepa dentro del área central
+      function clampPan(panX, panY, zoom) {
+        if (zoom <= 1.01) return { panX: 0, panY: 0 };
+        const wrapRect = canvasWrapper.getBoundingClientRect();
+        const baseW = parseFloat(mainCanvas.style.width) || mainCanvas.width;
+        const baseH = parseFloat(mainCanvas.style.height) || mainCanvas.height;
+        const maxPanX = Math.max(0, (baseW * zoom - wrapRect.width) / 2 + 80);
+        const maxPanY = Math.max(0, (baseH * zoom - wrapRect.height) / 2 + 80);
+        return {
+          panX: clamp(panX, -maxPanX, maxPanX),
+          panY: clamp(panY, -maxPanY, maxPanY)
+        };
+      }
+
+      function applyTransform() {
+        const clamped = clampPan(state.panX, state.panY, state.zoom);
+        state.panX = clamped.panX;
+        state.panY = clamped.panY;
+        canvasViewport.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+        zoomResetBtn.textContent = `${Math.round(state.zoom * 100)}%`;
+        zoomOutBtn.disabled = state.zoom <= MIN_ZOOM + 0.01;
+        zoomInBtn.disabled = state.zoom >= MAX_ZOOM - 0.01;
+      }
+
+      function resetZoom() {
+        state.zoom = 1;
+        state.panX = 0;
+        state.panY = 0;
+        applyTransform();
+      }
+
+      function zoomAtClientPoint(targetZoom, clientX, clientY) {
+        const nextZoom = clamp(targetZoom, MIN_ZOOM, MAX_ZOOM);
+        if (Math.abs(nextZoom - state.zoom) < 0.001) return;
+
+        const wrapRect = canvasWrapper.getBoundingClientRect();
+        const centerX = wrapRect.left + wrapRect.width / 2;
+        const centerY = wrapRect.top + wrapRect.height / 2;
+
+        // Punto bajo el cursor/dedo relativo al centro antes de escalar
+        const relX = (clientX - centerX - state.panX) / state.zoom;
+        const relY = (clientY - centerY - state.panY) / state.zoom;
+
+        state.zoom = nextZoom;
+        if (nextZoom <= 1.01) {
+          state.panX = 0;
+          state.panY = 0;
+        } else {
+          state.panX = clientX - centerX - relX * nextZoom;
+          state.panY = clientY - centerY - relY * nextZoom;
+        }
+        applyTransform();
+      }
+
+      function fitCanvasDisplay() {
+        if (!state.hasImage) return;
+        const rect = canvasWrapper.getBoundingClientRect();
+        const availW = Math.max(100, rect.width - 8);
+        const availH = Math.max(100, rect.height - 8);
+        const scale = Math.min(availW / state.imgWidth, availH / state.imgHeight, 1.5);
+        mainCanvas.style.width = `${Math.round(state.imgWidth * scale)}px`;
+        mainCanvas.style.height = `${Math.round(state.imgHeight * scale)}px`;
+        applyTransform();
+      }
+
+      // Cargar una imagen desde HTMLImageElement, ImageBitmap o Canvas
+      function loadImageSource(source, width, height, options = {}) {
+        // Alta nitidez para fotos de Honor Magic6 Lite y Xiaomi Redmi 12 sin saturar la memoria
+        const maxDim = 2400;
+        let targetW = width;
+        let targetH = height;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          targetW = Math.round(width * ratio);
+          targetH = Math.round(height * ratio);
+        }
+
+        state.imgWidth = targetW;
+        state.imgHeight = targetH;
+        baseCanvas.width = targetW;
+        baseCanvas.height = targetH;
+        mainCanvas.width = targetW;
+        mainCanvas.height = targetH;
+
+        baseCtx.save();
+        baseCtx.globalAlpha = 1;
+        baseCtx.globalCompositeOperation = 'source-over';
+        baseCtx.clearRect(0, 0, targetW, targetH);
+        baseCtx.drawImage(source, 0, 0, targetW, targetH);
+        baseCtx.restore();
+
+        state.strokes = Array.isArray(options.restoreStrokes) ? options.restoreStrokes : [];
+        state.activeStroke = null;
+        state.hasImage = true;
+
+        emptyState.classList.add('hidden');
+        canvasWrapper.classList.remove('hidden');
+        if (!options.silent) {
+          modeHint.classList.remove('hidden');
+        }
+        mobileBrushBar.classList.remove('hidden');
+        mainCanvas.style.cursor = 'crosshair';
+
+        state.zoom = 1;
+        state.panX = 0;
+        state.panY = 0;
+        fitCanvasDisplay();
+        renderComposite();
+        updateButtonsState();
+        if (!options.skipSave) {
+          persistCurrentImageAndMeta();
+        }
+        if (!options.silent) {
+          showToast('Lista. Desliza con 1 dedo para pintar o 2 para zoom.');
+        }
+      }
+
+      async function handleFileUpload(file) {
+        if (!file || !file.type.startsWith('image/')) {
+          showToast('Por favor selecciona un archivo de imagen válido.');
+          return;
+        }
+        // Decodificación con conversión de perfil de cámara (P3/AdobeRGB -> sRGB exacto del lienzo)
+        if (typeof createImageBitmap === 'function') {
+          try {
+            const bitmap = await createImageBitmap(file, {
+              colorSpaceConversion: 'default'
+            });
+            loadImageSource(bitmap, bitmap.width, bitmap.height);
+            if (typeof bitmap.close === 'function') bitmap.close();
+            return;
+          } catch (_) {
+            // Continuar con método compatible si el navegador no soporta esas opciones
+          }
+        }
+        const objectUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          loadImageSource(img, img.naturalWidth, img.naturalHeight);
+          URL.revokeObjectURL(objectUrl);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          showToast('No se pudo abrir la imagen seleccionada.');
+        };
+        img.src = objectUrl;
+      }
+
+      // Generar imagen de ejemplo vibrante para probar al instante
+      function loadSampleIllustration() {
+        const w = 1200;
+        const h = 800;
+        const off = document.createElement('canvas');
+        off.width = w;
+        off.height = h;
+        const ctx = off.getContext('2d');
+
+        // Cielo degradado de atardecer
+        const sky = ctx.createLinearGradient(0, 0, 0, h * 0.65);
+        sky.addColorStop(0, '#1e3a8a');
+        sky.addColorStop(0.45, '#ec4899');
+        sky.addColorStop(0.85, '#f97316');
+        sky.addColorStop(1, '#fde047');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        // Sol cálido
+        const sun = ctx.createRadialGradient(w * 0.52, h * 0.48, 20, w * 0.52, h * 0.48, 130);
+        sun.addColorStop(0, '#fef9c3');
+        sun.addColorStop(0.55, '#fb923c');
+        sun.addColorStop(1, 'rgba(251,146,60,0)');
+        ctx.fillStyle = sun;
+        ctx.beginPath();
+        ctx.arc(w * 0.52, h * 0.48, 130, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Montañas lejanas
+        ctx.fillStyle = '#4c1d95';
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.62);
+        ctx.lineTo(w * 0.18, h * 0.42);
+        ctx.lineTo(w * 0.36, h * 0.55);
+        ctx.lineTo(w * 0.58, h * 0.37);
+        ctx.lineTo(w * 0.79, h * 0.52);
+        ctx.lineTo(w, h * 0.4);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Colinas medias
+        ctx.fillStyle = '#0f766e';
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.68);
+        ctx.quadraticCurveTo(w * 0.28, h * 0.52, w * 0.55, h * 0.66);
+        ctx.quadraticCurveTo(w * 0.82, h * 0.54, w, h * 0.65);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Lago reflectante
+        const lake = ctx.createLinearGradient(0, h * 0.67, 0, h);
+        lake.addColorStop(0, '#0284c7');
+        lake.addColorStop(1, '#082f49');
+        ctx.fillStyle = lake;
+        ctx.fillRect(0, h * 0.67, w, h * 0.33);
+
+        // Reflejos de sol en el agua
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.55)';
+        for (let i = 0; i < 8; i++) {
+          const rw = 160 - i * 14;
+          const ry = h * 0.7 + i * 24;
+          ctx.fillRect(w * 0.52 - rw / 2, ry, rw, 8);
+        }
+
+        // Muestra cromática sutil (flores/hojas en primer plano)
+        const accents = ['#f43f5e', '#facc15', '#34d399', '#38bdf8', '#a78bfa'];
+        for (let i = 0; i < 5; i++) {
+          ctx.fillStyle = accents[i];
+          ctx.beginPath();
+          ctx.arc(140 + i * 54, h - 75, 20, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        loadImageSource(off, w, h);
+      }
+
+      // Convertir coordenadas de puntero a píxeles reales del canvas
+      function getCanvasPoint(e) {
+        const rect = mainCanvas.getBoundingClientRect();
+        const x = ((e.clientX - rect.left) / rect.width) * mainCanvas.width;
+        const y = ((e.clientY - rect.top) / rect.height) * mainCanvas.height;
+        return {
+          x: clamp(x, 0, mainCanvas.width - 1),
+          y: clamp(y, 0, mainCanvas.height - 1),
+          displayScale: mainCanvas.width / rect.width
+        };
+      }
+
+      // Capturar el color exacto del píxel bajo el puntero
+      function samplePixel(px, py) {
+        const ix = clamp(Math.floor(px), 0, mainCanvas.width - 1);
+        const iy = clamp(Math.floor(py), 0, mainCanvas.height - 1);
+        const data = mainCtx.getImageData(ix, iy, 1, 1).data;
+        return { r: data[0], g: data[1], b: data[2] };
+      }
+
+      // Cada nuevo deslizamiento toma el color del punto donde inicia el contacto
+
+      function getPinchMetrics() {
+        const pts = Array.from(activePointers.values());
+        const dx = pts[1].clientX - pts[0].clientX;
+        const dy = pts[1].clientY - pts[0].clientY;
+        return {
+          dist: Math.max(1, Math.hypot(dx, dy)),
+          midX: (pts[0].clientX + pts[1].clientX) / 2,
+          midY: (pts[0].clientY + pts[1].clientY) / 2
+        };
+      }
+
+      // Eventos de puntero en el contenedor (soporta 1 dedo para embarrar y 2 dedos para zoom/pan)
+      canvasWrapper.addEventListener('pointerdown', (e) => {
+        if (!state.hasImage) return;
+        // Ignorar toques sobre los botones de zoom flotantes
+        if (e.target.closest('#zoomControls')) return;
+
+        e.preventDefault();
+        try { canvasWrapper.setPointerCapture(e.pointerId); } catch (_) {}
+        activePointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+
+        if (activePointers.size === 1 && !state.isPinching) {
+          // Solo inicia trazo si el primer toque cayó sobre la imagen
+          if (e.target !== mainCanvas) return;
+          state.isPointerDown = true;
+
+          const pt = getCanvasPoint(e);
+          const { r, g, b } = samplePixel(pt.x, pt.y);
+          updateColorUI(r, g, b);
+
+          const effectiveSize = Math.max(1.5, state.brushSize * pt.displayScale * 0.75);
+          // Usar rgb(r, g, b) exacto tomado del píxel sRGB
+          const exactStrokeColor = `rgb(${r}, ${g}, ${b})`;
+          state.activeStroke = {
+            color: exactStrokeColor,
+            size: effectiveSize,
+            points: [{ x: pt.x, y: pt.y }]
+          };
+          modeHint.classList.add('hidden');
+          renderComposite();
+        } else if (activePointers.size >= 2) {
+          // Segundo dedo detectado: cancelar cualquier trazo accidental e iniciar zoom con dos dedos
+          if (state.activeStroke) {
+            state.activeStroke = null;
+            renderComposite();
+          }
+          state.isPointerDown = false;
+          state.isPinching = true;
+          const { dist, midX, midY } = getPinchMetrics();
+          const wrapRect = canvasWrapper.getBoundingClientRect();
+          const centerX = wrapRect.left + wrapRect.width / 2;
+          const centerY = wrapRect.top + wrapRect.height / 2;
+          pinchStart = {
+            dist,
+            zoom: state.zoom,
+            // Coordenada del contenido bajo el punto medio inicial
+            anchorX: (midX - centerX - state.panX) / state.zoom,
+            anchorY: (midY - centerY - state.panY) / state.zoom
+          };
+          modeHint.classList.add('hidden');
+        }
+      });
+
+      canvasWrapper.addEventListener('pointermove', (e) => {
+        if (!state.hasImage || !activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+
+        if (state.isPinching && activePointers.size >= 2 && pinchStart) {
+          e.preventDefault();
+          const { dist, midX, midY } = getPinchMetrics();
+          const nextZoom = clamp(pinchStart.zoom * (dist / pinchStart.dist), MIN_ZOOM, MAX_ZOOM);
+          const wrapRect = canvasWrapper.getBoundingClientRect();
+          const centerX = wrapRect.left + wrapRect.width / 2;
+          const centerY = wrapRect.top + wrapRect.height / 2;
+
+          state.zoom = nextZoom;
+          if (nextZoom <= 1.01) {
+            state.panX = 0;
+            state.panY = 0;
+          } else {
+            state.panX = midX - centerX - pinchStart.anchorX * nextZoom;
+            state.panY = midY - centerY - pinchStart.anchorY * nextZoom;
+          }
+          applyTransform();
+        } else if (!state.isPinching && state.isPointerDown && state.activeStroke) {
+          const pt = getCanvasPoint(e);
+          const pts = state.activeStroke.points;
+          const last = pts[pts.length - 1];
+          const dist = Math.hypot(pt.x - last.x, pt.y - last.y);
+          if (dist >= 1.2) {
+            pts.push({ x: pt.x, y: pt.y });
+            renderComposite();
+          }
+        }
+      });
+
+      function finishPointerInteraction(e) {
+        activePointers.delete(e.pointerId);
+
+        if (state.isPinching) {
+          if (activePointers.size < 2) {
+            pinchStart = null;
+          }
+          if (activePointers.size === 0) {
+            state.isPinching = false;
+          }
+          return;
+        }
+
+        if (!state.isPointerDown) return;
+        state.isPointerDown = false;
+
+        if (state.activeStroke) {
+          state.strokes.push(state.activeStroke);
+          state.activeStroke = null;
+          renderComposite();
+          updateButtonsState();
+          scheduleSaveMeta();
+        }
+      }
+
+      canvasWrapper.addEventListener('pointerup', finishPointerInteraction);
+      canvasWrapper.addEventListener('pointercancel', (e) => {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size === 0) {
+          state.isPinching = false;
+          pinchStart = null;
+        }
+        state.isPointerDown = false;
+        state.activeStroke = null;
+        renderComposite();
+      });
+
+      // Zoom con rueda del mouse en escritorio
+      canvasWrapper.addEventListener('wheel', (e) => {
+        if (!state.hasImage) return;
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+        zoomAtClientPoint(state.zoom * factor, e.clientX, e.clientY);
+      }, { passive: false });
+
+      // Botones flotantes de zoom
+      zoomInBtn.addEventListener('click', () => {
+        const rect = canvasWrapper.getBoundingClientRect();
+        zoomAtClientPoint(state.zoom * 1.35, rect.left + rect.width / 2, rect.top + rect.height / 2);
+      });
+      zoomOutBtn.addEventListener('click', () => {
+        const rect = canvasWrapper.getBoundingClientRect();
+        zoomAtClientPoint(state.zoom / 1.35, rect.left + rect.width / 2, rect.top + rect.height / 2);
+      });
+      zoomResetBtn.addEventListener('click', resetZoom);
+
+      // Botón flechita para ocultar/mostrar el menú superior
+      toggleHeaderBtn.addEventListener('click', () => {
+        applyHeaderCollapsedState(!state.headerCollapsed, true);
+        scheduleSaveMeta();
+      });
+
+      // Botones y controles
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) handleFileUpload(file);
+        fileInput.value = '';
+      });
+
+      sampleBtn.addEventListener('click', loadSampleIllustration);
+
+      brushSizeSlider.addEventListener('input', (e) => {
+        updateBrushSizeUI(e.target.value);
+        scheduleSaveMeta();
+      });
+      mobileBrushSlider.addEventListener('input', (e) => {
+        updateBrushSizeUI(e.target.value);
+        scheduleSaveMeta();
+      });
+
+      undoBtn.addEventListener('click', () => {
+        if (state.strokes.length === 0) return;
+        state.strokes.pop();
+        renderComposite();
+        updateButtonsState();
+        scheduleSaveMeta();
+        showToast('Última pincelada deshecha');
+      });
+
+      clearBtn.addEventListener('click', () => {
+        if (state.strokes.length === 0) return;
+        state.strokes = [];
+        state.activeStroke = null;
+        renderComposite();
+        updateButtonsState();
+        scheduleSaveMeta();
+        showToast('Se borraron todas las pinceladas');
+      });
+
+      downloadBtn.addEventListener('click', () => {
+        if (!state.hasImage) return;
+        renderComposite();
+        const dataUrl = mainCanvas.toDataURL('image/png');
+        const filename = `pincel-color-${Date.now()}.png`;
+        if (window.AndroidBridge && typeof window.AndroidBridge.saveImage === 'function') {
+          window.AndroidBridge.saveImage(dataUrl, filename);
+          showToast('Guardando en tu galería…');
+          return;
+        }
+        const link = document.createElement('a');
+        link.download = filename;
+        link.href = dataUrl;
+        link.click();
+        showToast('Imagen descargada');
+      });
+
+      // Copiar código HEX al portapapeles
+      copyHexBtn.addEventListener('click', () => copyTextToClipboard(state.selectedColor));
+
+      // Arrastrar y soltar imagen en el área central
+      ['dragenter', 'dragover'].forEach((evtName) => {
+        canvasStage.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          canvasStage.classList.add('drop-active');
+        });
+      });
+      ['dragleave', 'drop'].forEach((evtName) => {
+        canvasStage.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          canvasStage.classList.remove('drop-active');
+        });
+      });
+      canvasStage.addEventListener('drop', (e) => {
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) handleFileUpload(file);
+      });
+
+      // Atajos de teclado útiles en escritorio
+      window.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+          if (state.hasImage && state.strokes.length > 0) {
+            e.preventDefault();
+            state.strokes.pop();
+            renderComposite();
+            updateButtonsState();
+            scheduleSaveMeta();
+            showToast('Última pincelada deshecha');
+          }
+        }
+      });
+
+      // Guardar automáticamente al salir, cambiar de app o minimizar
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && state.hasImage) {
+          saveSessionMeta();
+        }
+      });
+      window.addEventListener('pagehide', () => {
+        if (state.hasImage) {
+          saveSessionMeta();
+        }
+      });
+      window.addEventListener('beforeunload', () => {
+        if (state.hasImage) {
+          saveSessionMeta();
+        }
+      });
+
+      window.addEventListener('resize', fitCanvasDisplay);
+
+      // Estado inicial y restauración automática de la última sesión
+      updateColorUI(state.selectedRgb.r, state.selectedRgb.g, state.selectedRgb.b);
+      updateBrushSizeUI(state.brushSize);
+      updateButtonsState();
+      restoreSession();
+    })();
+  </script>
+</body>
+</html>
